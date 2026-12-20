@@ -1,4 +1,6 @@
 import os
+import json
+import uuid
 from flask import Flask, request, jsonify
 import requests
 
@@ -13,7 +15,7 @@ FUSEKI_ENDPOINT = os.environ.get(
 def root():
     return {
         "service": "Skosmos API",
-        "version": "1.0",
+        "version": "1.1",
         "endpoints": [
             "/health",
             "/search?term=wheat"
@@ -30,6 +32,9 @@ def search():
 
     if not term:
         return jsonify({"error": "Missing required query parameter: term"}), 400
+    if len(term)>200 or any(ord(c)<32 or ord(c)==127 for c in term):
+        return jsonify({"error":"Search term must contain 1-200 characters without control characters"}),400
+    literal=json.dumps(term,ensure_ascii=False)
     query = f"""
     PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
     PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
@@ -39,8 +44,8 @@ def search():
       ?label
       ?label_language
       ?graph
-      (SAMPLE(?definition) AS ?definition)
-      (SAMPLE(?definition_language) AS ?definition_language)
+      ?definition
+      ?definition_language
     WHERE {{
       GRAPH ?graph {{
         ?uri skos:prefLabel ?label .
@@ -79,17 +84,13 @@ def search():
         FILTER(
           CONTAINS(
             LCASE(STR(?label)),
-            LCASE("{term}")
+            LCASE({literal})
           )
         )
       }}
     }}
-    GROUP BY
-      ?uri
-      ?label
-      ?label_language
-      ?graph
-    LIMIT 200
+    ORDER BY LCASE(STR(?label)) ?uri ?graph ?definition
+    LIMIT 2000
     """
     
     response = requests.get(
@@ -157,11 +158,17 @@ def search():
         results.append(item)
     
     # Highest score first
-    results.sort(
-        key=lambda x: x["score"],
-        reverse=True
-    )
-    
-    return jsonify(results[:50])
+    # Stable definition and result ordering; preserve legacy JSON array.
+    grouped={}
+    for item in results:
+        key=(item["uri"],item["graph"],item["label"],item["label_language"])
+        old=grouped.get(key)
+        if old is None or (not old["definition"] and item["definition"]) or (old["definition"] and item["definition"] and (item["definition_language"] or "",item["definition"]) < (old["definition_language"] or "",old["definition"])):
+            grouped[key]=item
+    results=sorted(grouped.values(),key=lambda x:(-x["score"],x["uri"],x["graph"],x["label"]))
+    response=jsonify(results[:50])
+    response.headers["X-Vocabulary-Response-Id"]=str(uuid.uuid4())
+    return response
+
 
 
