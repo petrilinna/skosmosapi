@@ -172,3 +172,28 @@ def search():
 
 
 
+
+# Phase F is opt-in. The legacy search remains independent of model availability.
+import hmac
+from threading import BoundedSemaphore
+from semantic_service import run as semantic_run
+_semantic_slots=BoundedSemaphore(1)
+
+@app.post("/semantic/<operation>")
+def semantic(operation):
+    if os.getenv("SEMANTIC_ENABLED","false").lower()!="true":
+        return jsonify({"status":"NOT_CHECKED","reason":"Phase F service disabled"}),503
+    secret=os.getenv("SEMANTIC_API_TOKEN")
+    if secret and not hmac.compare_digest(request.headers.get("X-Semantic-Token",""),secret):
+        return jsonify({"error":"Unauthorized"}),401
+    if request.content_length is None or request.content_length>256*1024:
+        return jsonify({"error":"Request body must be at most 256 KiB"}),413
+    if not _semantic_slots.acquire(blocking=False):
+        return jsonify({"status":"NOT_CHECKED","reason":"Semantic worker busy; retry later"}),429
+    try:
+        try:
+            return jsonify(semantic_run(operation,request.get_json(silent=True),FUSEKI_ENDPOINT))
+        except (ValueError,TypeError) as exc:
+            return jsonify({"error":str(exc)}),400
+    finally:
+        _semantic_slots.release()

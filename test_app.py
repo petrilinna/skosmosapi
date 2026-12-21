@@ -10,6 +10,7 @@ class Response:
 class Flask:
     def __init__(self,n):pass
     def get(self,p):return lambda f:f
+    def post(self,p):return lambda f:f
 def load_app():
     flask=types.ModuleType("flask");flask.Flask=Flask;flask.request=types.SimpleNamespace(args={});flask.jsonify=Response
     requests=types.ModuleType("requests");requests.get=lambda *a,**k:None
