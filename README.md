@@ -29,3 +29,13 @@ This uses the pinned model and writes float32 NumPy memory-mapped vectors, JSONL
 
 ## Test
 `python -m unittest discover -v` uses synthetic graph vectors and mocked HTTP/Flask (not a live embedding benchmark). For a real comparison, run the calls above on deployed services, retain exact responses and verify model/version/frozen dataset evidence.
+
+### F9 matrix endpoint
+The same opt-in semantic runtime supports POST /semantic/matrix:
+`{"texts_a":["air temperature","relative humidity","volcano"],"texts_b":null}`.
+Use 1–20 unique strings per axis; texts_b null for square, list for cross-dataset
+rectangular matrix. Overlapping texts are encoded once per request. Truncated
+pairs return null; actual model metadata, flags and response digest are returned.
+This is topical cosine, not a mapping correctness probability. Rebuild/redeploy
+the image with existing F model/cache configuration and test through MCP; no new
+environment variables or database are needed for matrix operation.

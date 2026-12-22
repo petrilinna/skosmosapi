@@ -29,6 +29,19 @@ class FakeEncoder:
 def pair(a,b,**kw):return {"uri_a":U(a),"graph_a":G,"uri_b":U(b),"graph_b":G,"max_depth":12,"include_ic":True,**kw}
 def c(n):return {"uri":U(n),"graph":G,"response_id":"synthetic","label":n,"definition":None,"label_language":"en","definition_language":None}
 class Tests(unittest.TestCase):
+    def test_matrix_square_rectangular(self):
+        r=s.semantic_matrix({"texts_a":["fish","perch","volcano"],"texts_b":None},FakeEncoder)
+        self.assertEqual(r["matrix"],[[1,1,0],[1,1,0],[0,0,1]])
+        r=s.semantic_matrix({"texts_a":["fish","volcano"],"texts_b":["perch","fish"]},FakeEncoder)
+        self.assertEqual(r["matrix"],[[1,1],[0,0]])
+    def test_matrix_truncated_and_limits(self):
+        class Trunc(FakeEncoder):
+            def encode(self,values):
+                vec,_=super().encode(values);return vec,[v=="volcano" for v in values]
+        r=s.semantic_matrix({"texts_a":["fish","volcano"],"texts_b":None},Trunc)
+        self.assertEqual(r["matrix"],[[1,None],[None,None]])
+        for vals in ([],["fish","fish"],[str(i) for i in range(21)]):
+            with self.assertRaises(ValueError):s.semantic_matrix({"texts_a":vals,"texts_b":None},FakeEncoder)
     def test_graph_close_far(self):
         near=s.concept_distance(pair("fish","perch"),Graph());far=s.concept_distance(pair("fish","volcano"),Graph())
         self.assertEqual(near["ancestor_path_distance"],1);self.assertEqual(far["ancestor_path_distance"],4)

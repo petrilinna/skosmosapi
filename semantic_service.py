@@ -93,7 +93,7 @@ def model_info():
     try:rev=revision()
     except Unavailable:rev=None
     return {"model_id":MODEL_ID,"model_revision":rev,"status":"LOADED" if _encoder else "CONFIGURED_NOT_LOADED" if rev else "NOT_CONFIGURED",
-            "packages":packages(),"algorithms":["cosine","ancestor_path","wu_palmer","resnik_intrinsic","lin_intrinsic"],
+            "packages":packages(),"algorithms":["cosine","cosine_matrix","ancestor_path","wu_palmer","resnik_intrinsic","lin_intrinsic"],
             "scope":"Configuration is not a successful model execution"}
 
 def cosine(a,b):
@@ -108,6 +108,25 @@ def similarity(inputs,encoder_factory=get_encoder):
     encoder=encoder_factory();vectors,trunc=encoder.encode([a,b])
     return {"status":"MEASURED","algorithm":"cosine-v1","model":encoder.info,
             "similarity":cosine(vectors[0],vectors[1]),"truncated":trunc,"scope":"Text similarity, not equivalence probability"}
+
+def semantic_matrix(inputs,encoder_factory=get_encoder):
+    """Bounded square/rectangular cosine matrix; no scores for truncated texts."""
+    def batch(key,values):
+        if not isinstance(values,list) or not 1<=len(values)<=20:
+            raise ValueError(f"{key} must contain 1–20 texts")
+        values=[text(v,key) for v in values]
+        if len(set(values))!=len(values):raise ValueError("Duplicate texts in batch")
+        return values
+    if set(inputs)!={"texts_a","texts_b"}:raise ValueError("Provide texts_a and texts_b (null for square)")
+    a=batch("texts_a",inputs["texts_a"]);b=a if inputs["texts_b"] is None else batch("texts_b",inputs["texts_b"])
+    union=list(dict.fromkeys(a+b))
+    encoder=encoder_factory();vectors,trunc=encoder.encode(union)
+    idx={v:i for i,v in enumerate(union)}
+    ta=[bool(trunc[idx[v]]) for v in a];tb=[bool(trunc[idx[v]]) for v in b]
+    matrix=[[None if ta[i] or tb[j] else cosine(vectors[idx[x]],vectors[idx[y]]) for j,y in enumerate(b)] for i,x in enumerate(a)]
+    return {"status":"MEASURED","algorithm":"cosine-matrix-v1","model":encoder.info,
+            "matrix":matrix,"truncated_a":ta,"truncated_b":tb,
+            "scope":"Text similarity, not equivalence probability"}
 
 def candidate(c):
     if not isinstance(c,dict):raise ValueError("Candidate must be an object")
@@ -266,7 +285,7 @@ def concept_distance(inputs,backend):
 
 def run(operation,inputs,endpoint):
     if not isinstance(inputs,dict):raise ValueError("JSON object required")
-    handlers={"text-similarity":lambda:similarity(inputs),"rank":lambda:rank(inputs),
+    handlers={"matrix":lambda:semantic_matrix(inputs),"text-similarity":lambda:similarity(inputs),"rank":lambda:rank(inputs),
               "hierarchy":lambda:hierarchy(inputs,FusekiGraph(endpoint)),
               "distance":lambda:concept_distance(inputs,FusekiGraph(endpoint)),
               "model-info":model_info}
